@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IDs em duas colunas (regressivo)</title>
+<style>
+  :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+  body { margin: 24px; background:#0b0c0f; color:#e6e7eb; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .panel{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .panel input[type=number]{ width:110px; padding:8px; border-radius:8px; border:1px solid #2a2d34; background:#111318; color:#e6e7eb; }
+  .panel input[type=color]{ width:38px; height:36px; padding:0; border-radius:8px; border:1px solid #2a2d34; background:#111318; }
+  .panel button{ padding:8px 12px; border-radius:8px; border:1px solid #2a2d34; background:#151922; color:#e6e7eb; cursor:pointer; }
+  .panel button:hover{ background:#1a2030 }
+  .panel .hint{ font-size:12px; color:#9aa0a6 }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  .card{ background:#111318; border:1px solid #2a2d34; border-radius:12px; padding:10px; }
+  .card h2{ font-size:14px; margin:0 0 8px; color:#b8c0ff }
+  table { width:100%; border-collapse:separate; border-spacing:0 6px; }
+  th{ text-align:left; font-size:12px; color:#9aa0a6; font-weight:600; }
+  td{ vertical-align:middle; }
+  .row{ display:grid; grid-template-columns: 1fr 70px 32px; gap:6px; align-items:center; }
+  input.name{ width:100%; padding:8px; border-radius:8px; border:1px solid #2a2d34; background:#0c0e13; color:#e6e7eb; font-size:13px; }
+  .idBadge{ text-align:center; padding:8px; border-radius:8px; background:#0c0e13; border:1px solid #2a2d34; font-variant-numeric: tabular-nums; }
+  button.icon{ width:32px; height:32px; border-radius:8px; border:1px solid #2a2d34; background:#151922; color:#e6e7eb; cursor:pointer; }
+  button.icon:hover{ background:#1a2030 }
+  .warn{ color:#ffd666; font-size:12px; margin-left:6px; }
+
+  /* Variável para impressão colorida */
+  :root { --print-ink: #000000; } /* padrão preto */
+
+  /* Impressão: 1 página A4, esconder UI e + */
+  @page { size: A4 portrait; margin: 12mm; }
+  @media print {
+    body { background: white; color: black; }
+    .panel, button.icon { display:none !important; }
+    .card { border: none; background: white; padding: 0; }
+    .cols { gap:10mm; }
+    input.name { border:1px solid #aaa; background:white; color:black; }
+    .idBadge { border:1px solid #aaa; background:white; color:black; }
+    h1 { margin-bottom: 6mm; color:black; }
+    .card h2 { color:black; }
+    table { border-spacing:0 3mm; }
+
+    /* Quando for impressão colorida, usa a variável --print-ink para tudo */
+    body.color-print { color: var(--print-ink) !important; }
+    body.color-print h1,
+    body.color-print .card h2,
+    body.color-print th,
+    body.color-print td,
+    body.color-print .idBadge,
+    body.color-print input.name {
+      color: var(--print-ink) !important;
+      -webkit-text-fill-color: var(--print-ink) !important;
+    }
+    body.color-print .idBadge,
+    body.color-print input.name,
+    body.color-print table,
+    body.color-print .card {
+      border-color: var(--print-ink) !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <h1>Gerador de IDs (duas colunas, regressivo)</h1>
+
+  <div class="panel">
+    <label>Total de IDs (máx. 70, precisa ser par):
+      <input id="totalInput" type="number" min="0" max="70" step="2">
+    </label>
+    <button id="printBtn">Imprimir</button>
+    <input id="colorPick" type="color" value="#2b6cff" title="Escolher cor da impressão">
+    <button id="printColorBtn">Imprimir colorido</button>
+    <span class="hint" id="msg"></span>
+  </div>
+
+  <div class="cols">
+    <div class="card">
+      <h2>Coluna 1</h2>
+      <table>
+        <thead>
+          <tr><th>Nome do cliente</th><th>ID</th><th></th></tr>
+        </thead>
+        <tbody id="col1"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Coluna 2</h2>
+      <table>
+        <thead>
+          <tr><th>Nome do cliente</th><th>ID</th><th></th></tr>
+        </thead>
+        <tbody id="col2"></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const MAX_TOTAL = 70;
+  const KEY = "ids2cols:v2"; // nova chave para incluir cor
+  let afterPrintCleanup = null;
+
+  let state = loadState() || { total: 60, clients: Array.from({length:60}, ()=>({name:""})), printColor: "#2b6cff" };
+
+  const $total = document.getElementById('totalInput');
+  const $msg = document.getElementById('msg');
+  const $col1 = document.getElementById('col1');
+  const $col2 = document.getElementById('col2');
+  const $print = document.getElementById('printBtn');
+  const $printColor = document.getElementById('printColorBtn');
+  const $picker = document.getElementById('colorPick');
+
+  // init
+  $total.value = state.total;
+  $picker.value = state.printColor || "#2b6cff";
+  render();
+
+  $total.addEventListener('change', () => {
+    let n = parseInt($total.value || 0, 10);
+    if (isNaN(n)) n = 0;
+    n = Math.max(0, Math.min(MAX_TOTAL, n));
+    if (n % 2 !== 0) { n -= 1; toast(`Total precisa ser par. Ajustei para ${n}.`); }
+    setTotal(n);
+  });
+
+  $picker.addEventListener('input', () => {
+    state.printColor = $picker.value;
+    saveState();
+  });
+
+  $print.addEventListener('click', () => {
+    saveState();
+    // impressão padrão em preto (sem classe color-print)
+    window.print();
+  });
+
+  $printColor.addEventListener('click', () => {
+    saveState();
+    // Define variável e classe para impressão colorida
+    document.documentElement.style.setProperty('--print-ink', state.printColor || '#2b6cff');
+    document.body.classList.add('color-print');
+
+    // Limpa após a impressão
+    const cleanup = () => {
+      document.body.classList.remove('color-print');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  });
+
+  function setTotal(n){
+    if (n > state.clients.length) {
+      for (let i = state.clients.length; i < n; i++) state.clients.push({name:""});
+    } else if (n < state.clients.length) {
+      state.clients.length = n;
+    }
+    state.total = n;
+    $total.value = n;
+    render();
+    saveState();
+  }
+
+  function half(){ return Math.floor(state.total/2); }
+
+  function render(){
+    const total = state.total;
+    const h = half();
+    $col1.innerHTML = "";
+    for (let i=0;i<h;i++){
+      const id = total - i; // regressivo
+      $col1.appendChild(rowEl(0, i, id));
+    }
+    $col2.innerHTML = "";
+    for (let j=0;j<h;j++){
+      const id = total - h - j; // continua após a metade
+      const gidx = h + j;
+      $col2.appendChild(rowEl(1, j, id, gidx));
+    }
+  }
+
+  function rowEl(col, idxInCol, id, globalIndexOverride){
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    const wrap = document.createElement('div');
+    wrap.className = 'row';
+
+    const gidx = typeof globalIndexOverride === "number"
+      ? globalIndexOverride
+      : (col===0 ? idxInCol : half() + idxInCol);
+
+    const inp = document.createElement('input');
+    inp.className = 'name';
+    inp.placeholder = 'Nome do cliente';
+    inp.value = state.clients[gidx]?.name || "";
+    inp.addEventListener('input', () => {
+      state.clients[gidx].name = inp.value;
+      scheduleSave();
+    });
+
+    const badge = document.createElement('div');
+    badge.className = 'idBadge';
+    badge.textContent = id;
+
+    const btn = document.createElement('button');
+    btn.className = 'icon';
+    btn.title = 'Inserir novo cliente abaixo';
+    btn.textContent = '+';
+    btn.addEventListener('click', () => insertBelow(col, idxInCol));
+
+    wrap.appendChild(inp);
+    wrap.appendChild(badge);
+    wrap.appendChild(btn);
+    td.appendChild(wrap);
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function insertBelow(col, idxInCol){
+    const h = half();
+    let pos = (col===0) ? idxInCol+1 : h + idxInCol + 1;
+    if (state.total >= MAX_TOTAL) { toast(`Limite de ${MAX_TOTAL} atingido.`); return; }
+    state.clients.splice(pos, 0, {name:""});
+    state.total += 1;
+    // manter total par
+    if (state.total % 2 !== 0) {
+      if (state.total >= MAX_TOTAL) {
+        state.clients.splice(pos,1);
+        state.total -= 1;
+        toast(`Para manter colunas iguais, é necessário inserir em pares. Limite de ${MAX_TOTAL}.`);
+        return;
+      }
+      state.clients.push({name:""});
+      state.total += 1;
+    }
+    render(); saveState();
+  }
+
+  // Persistência ------------------------------------
+  function saveState(){
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e) { console.warn(e); }
+  }
+  function loadState(){
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed.clients) || typeof parsed.total !== 'number') return null;
+      parsed.total = Math.max(0, Math.min(MAX_TOTAL, parsed.total|0));
+      if (parsed.total % 2 !== 0) parsed.total -= 1;
+      parsed.clients = parsed.clients.slice(0, parsed.total);
+      if (parsed.clients.length < parsed.total) {
+        for (let i=parsed.clients.length; i<parsed.total; i++) parsed.clients.push({name:""});
+      }
+      if (typeof parsed.printColor !== 'string') parsed.printColor = '#2b6cff';
+      return parsed;
+    } catch(e) { console.warn(e); return null; }
+  }
+  let saveT = null;
+  function scheduleSave(){ clearTimeout(saveT); saveT = setTimeout(saveState, 250); }
+  function toast(text){ $msg.textContent = text; setTimeout(()=>{$msg.textContent="";}, 2500); }
+})();
+</script>
+</body>
+</html>
